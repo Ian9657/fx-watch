@@ -200,18 +200,25 @@ button { cursor: pointer; }
   box-shadow: 0 1px 0 rgba(255,240,205,.25), 0 6px 14px rgba(0,0,0,.4);
   transform: translateZ(1px);
   transform-origin: 50% 50%;
-  will-change: transform, opacity;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .lid[hidden] { display: none; }
+/* At rest the plate is painted as one picture, out of the watch's 3D: parts
+   kept on their own layers, or clipped round in 3D, can show seams where a
+   browser repaints only part of it (Firefox did, after a few clicks). Its
+   parts get layers of their own only for the moment it moves (js/lock.js). */
+#app.locked .case { transform-style: flat; }
+.lid.opening, .lid.opening .lid-sheen, .lid.opening .lid-flash, .lid.opening .lid-bevel, .lid.opening .lid-face { will-change: transform, opacity; }
 /* The spun metal's highlights: two narrow fans, opposite each other. */
-.lid-sheen, .lid-flash { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; will-change: transform, opacity; }
+.lid-sheen, .lid-flash { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; }
 .lid-sheen { background: conic-gradient(from 278deg,
   rgba(40,24,4,.34) 0deg, rgba(255,226,160,.28) 12deg, rgba(255,250,232,.95) 22deg, rgba(255,226,160,.28) 32deg, rgba(40,24,4,.3) 58deg, rgba(30,18,2,.46) 130deg,
   rgba(40,24,4,.34) 180deg, rgba(255,226,160,.2) 192deg, rgba(255,246,222,.68) 202deg, rgba(255,226,160,.2) 212deg, rgba(40,24,4,.3) 238deg, rgba(30,18,2,.46) 310deg, rgba(40,24,4,.34) 360deg); }
 /* The plate's cut edge, lit like the rim: bright where it faces the light, dark
    where it doesn't. A hard line, as machined metal has. */
 .lid-bevel {
-  position: absolute; inset: 0; border-radius: 50%; pointer-events: none; will-change: transform;
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
   background: conic-gradient(from 270deg, #fff3cf, #f0d595 8%, #8a6330 22%, #4a3212 38%, #7a5728 48%, #e6c98c 56%, #fff3cf 62%, #a67a3c 72%, #4a3212 86%, #b98a4b 95%, #fff3cf);
   -webkit-mask-image: radial-gradient(circle closest-side, transparent 95.4%, #000 95.9%);
   mask-image: radial-gradient(circle closest-side, transparent 95.4%, #000 95.9%);
@@ -225,7 +232,7 @@ button { cursor: pointer; }
 .lid-shade { position: absolute; inset: 7.8%; z-index: 4; border-radius: 50%; background: rgba(14,9,2,.55); pointer-events: none; will-change: opacity; }
 .lid svg { position: relative; display: block; width: 100%; height: 100%; }
 .lid > svg:not(.lid-face) { position: absolute; inset: 0; }
-.lid .lid-face { position: absolute; inset: 0; will-change: transform; }
+.lid .lid-face { position: absolute; inset: 0; }
 .lid-chamfer-line { fill: none; stroke: rgba(40,24,4,.6); stroke-width: .6; }
 .lid-spun circle { fill: none; stroke: rgba(40,24,4,.2); stroke-width: .45; }
 .lid-words { font: 700 11px 'Cinzel', serif; letter-spacing: 4px; text-anchor: middle; fill: #1f1505; }

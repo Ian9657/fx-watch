@@ -51,8 +51,12 @@ export function refuse() {
 // on its spring, and falls off the screen, about 1.5 s in all. The hand wakes
 // as it goes (js/dial.js), when `wake` is called.
 export function openLid(wake) {
-  const lid = $('lid');
+  const lid = $('lid'), watch = $('case');
   if (quiet.matches) { lid.hidden = true; return wake(); }
+  // Layers for the moving parts, and the watch kept flat (not tilted in its
+  // own 3D, where half the plate would pass behind the dial), as while locked.
+  lid.classList.add('opening');
+  watch.style.transformStyle = 'flat';
   // Two frames first, so what the page has just drawn doesn't eat the start.
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const crown = $('crown');
@@ -70,9 +74,6 @@ export function openLid(wake) {
       // drift to the right and a steady tumble, as a thing does once let go.
       // Solid metal all the way: nothing here fades through to the dial.
       const fall = { x: innerWidth * 0.2, y: innerHeight * 0.95 };
-      // Flat for now: tilted in the case's own 3D, half the plate would pass behind the dial.
-      const watch = $('case');
-      watch.style.transformStyle = 'flat';
       // And above the rest of the page, which the plate crosses on its way out.
       const gauge = $('gauge');
       gauge.style.position = 'relative';
@@ -113,6 +114,7 @@ export function openLid(wake) {
       setTimeout(wake, SPRING_S * 1000 - 20);
       swing.onfinish = () => {
         lid.hidden = true;
+        lid.classList.remove('opening');
         watch.style.transformStyle = '';
         gauge.style.position = gauge.style.zIndex = '';
         swing.cancel();

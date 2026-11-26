@@ -50,7 +50,7 @@
 <p align="center"><img src="docs/sheet.jpg" width="300" alt="怀表下方打开的设置面板：标题中是 GBP 币种滚轮和 KNOB ON 开关，下限 8.9300、上限 8.9800 显示在数字滚轮上，各有一个 ON 开关，下面是保存按钮"></p>
 
 **客户端**
-- 可安装的 PWA。Service Worker 采用网络优先、缓存兜底；缓存的 API 响应带 `X-Offline` 时间戳，页面据此标注过期数据。
+- 可安装的 PWA。Service Worker 采用网络优先、缓存兜底；缓存的 API 响应带 `X-Offline` 时间戳，页面据此标注过期数据；另带 `X-Key`（密码的 SHA-256），离线时只返回给同一密码，收到 401 即清空。
 - 音效由 Web Audio 用滤波噪声实时合成，不含音频文件。安卓上的触感反馈使用 `navigator.vibrate`。iOS Safari 只有在手指亲自拨动 `<input type="checkbox" switch>` 时才会轻震，所以每个点按的控件表面都覆盖一个透明的开关；拖动操作在 iPhone 上只有声音。
 - 锁屏时，一块素面车削板盖住表盘，外圈就是怀表自身的外圈。密码正确时表冠下压，板上刻的挂锁转动 30°，板随后弹起，再按重力加速落出屏幕，全程约 1.5 秒。弹跳按阻尼弹簧函数计算并采样成关键帧；全部通过 transform 运动，不需要重绘。
 - 遵循 `prefers-reduced-motion`。

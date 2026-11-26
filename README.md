@@ -50,7 +50,7 @@ CITIC publishes only its current quote: no history, no alerts. A Cron Trigger po
 <p align="center"><img src="docs/sheet.jpg" width="300" alt="The settings sheet open under the watch: a GBP currency wheel and a KNOB ON switch in its title, floor 8.9300 and ceiling 8.9800 on number wheels, each with an ON switch, and a Save button"></p>
 
 **Client**
-- Installable PWA. The service worker is network-first with a cache fallback; cached API responses carry an `X-Offline` timestamp so the page can mark stale data.
+- Installable PWA. The service worker is network-first with a cache fallback; cached API responses carry an `X-Offline` timestamp so the page can mark stale data, and an `X-Key` (SHA-256 of the password) so offline they are only served to the same password; a 401 clears them.
 - Sounds are synthesised in Web Audio from filtered noise bursts, with no audio files. Haptics use `navigator.vibrate` on Android. iOS Safari gives a tap only when the finger itself flips an `<input type="checkbox" switch>`, so each tapped control carries a clear one over its face; drags there have sound only.
 - Locked, a plain spun plate covers the dial inside the watch's own rim. On the right password the crown dips, the padlock cut into the plate turns 30°, and the plate springs up and falls off the screen under gravity, in about 1.5 s. The bounce follows a damped-spring function sampled into keyframes; everything moves by transform, so nothing is repainted.
 - Honours `prefers-reduced-motion`.

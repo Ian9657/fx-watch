@@ -1,4 +1,5 @@
-import { PAIRS, SIDES, parseCitic, HISTORY_DAYS, FULL_DAYS, DAY_TTL, dayKey, rollupKey, toRow, normalizeDay, pairRows, hourly, appendRow, splitByDay, tapeFrom, daysBack, beijingDay, validLimit, validKnob, KNOB, migrate, fillLimits, evaluate, alertMessage, testMessage, FAIL_ALERT_AFTER, failingMessage, recoveredMessage, REARM, STEP, quietAt, validZone } from './logic.js';
+import { cleanSpikes, compactDay } from '../public/js/series.js';
+import { PAIRS, SIDES, parseCitic, HISTORY_DAYS, FULL_DAYS, CHART_BATCH, DAY_TTL, dayKey, rollupKey, toRow, normalizeDay, pairRows, hourly, appendRow, splitByDay, tapeFrom, daysBack, beijingDay, validLimit, validKnob, KNOB, migrate, fillLimits, trust, evaluate, alertMessage, testMessage, FAIL_ALERT_AFTER, failingMessage, recoveredMessage, REARM, STEP, quietAt, validZone } from './logic.js';
 
 // The currencies on the knob ('knob'), written only when you save settings.
 async function readKnob(env) {
@@ -24,7 +25,7 @@ async function load(env) {
     const sent = old.alerted[p][side];
     return [side, sent === true ? old.limits[p][side] ?? false : sent];
   }))]));
-  return { lastCheck: old.lastCheck ?? null, alerted, limits: fillLimits(limits || old.limits), failing: data?.failing ?? null, alertError: data?.alertError ?? null, sentAt: data?.sentAt ?? {}, steps: data?.steps ?? {}, sentRate: data?.sentRate ?? {} };
+  return { lastCheck: old.lastCheck ?? null, alerted, limits: fillLimits(limits || old.limits), failing: data?.failing ?? null, alertError: data?.alertError ?? null, sentAt: data?.sentAt ?? {}, steps: data?.steps ?? {}, sentRate: data?.sentRate ?? {}, held: data?.held ?? {} };
 }
 
 // The same feed that powers the rate table on citicbank.com.
@@ -49,15 +50,33 @@ async function record(env, quotes) {
   if (rows !== rec.rows) await writeDay(env, day, { ...rec, rows });
 }
 
-// Once a day is over, keep its rollup (logic.js): one write a day.
-async function rollUp(env) {
-  const day = daysBack(beijingDay(Date.now()), 2)[1];
-  if (await env.STORE.get(rollupKey(day))) return;
-  const rec = await readDay(env, day);
-  await env.STORE.put(rollupKey(day), JSON.stringify({ ...rec, rows: hourly(rec.rows) }), { expirationTtl: DAY_TTL });
+// The chart's older days in one record (logic.js): { pairs, days: { day: rows } }.
+const chartDays = today => daysBack(today, HISTORY_DAYS + 1);
+async function readChart(env) {
+  const chart = await env.STORE.get('chart', 'json');
+  return chart?.pairs?.join() === PAIRS.join() ? chart.days : {};
 }
 
-// A past day for the chart: its rollup, or the day hourly if it has none.
+// Bring it up to date: once a day, or over a few checks while many days are
+// missing. 'chart-day' says it's complete for that day, so the other checks
+// needn't read it.
+async function keepChart(env) {
+  const today = beijingDay(Date.now());
+  if (await env.STORE.get('chart-day') === today) return;
+  const kept = await readChart(env), days = {};
+  let read = 0, complete = true;
+  for (const day of chartDays(today).slice(FULL_DAYS)) {
+    if (kept[day]) { days[day] = kept[day]; continue; }
+    if (read >= CHART_BATCH) { complete = false; continue; }
+    const rows = pairRows(await readDay(env, day));
+    if (rows.length) read++;
+    days[day] = compactDay(cleanSpikes(rows));
+  }
+  await env.STORE.put('chart', JSON.stringify({ pairs: PAIRS, days }));
+  if (complete) await env.STORE.put('chart-day', today);
+}
+
+// An older day not in that record yet: its rollup, or the day hourly.
 async function readRollup(env, day) {
   const kept = await env.STORE.get(rollupKey(day), 'json');
   if (kept) return normalizeDay(kept);
@@ -132,8 +151,7 @@ async function check(env) {
     await splitOldHistory(env);
     const quotes = await fetchCitic();
     await record(env, quotes);
-    await rollUp(env);
-    const rates = Object.fromEntries(PAIRS.filter(p => quotes[p]).map(p => [p, quotes[p].price]));
+    const { rates, known, held } = trust(Object.fromEntries(PAIRS.filter(p => quotes[p]).map(p => [p, quotes[p].price])), data.lastCheck?.rates, data.held);
     const { alerts, alerted, sentAt, steps, sentRate } = evaluate(rates, data.limits, data.alerted, data.sentAt, Date.now(), data.steps, data.sentRate);
     let alertError = alerts.length ? null : data.alertError;
     for (const alert of alerts) {
@@ -157,7 +175,7 @@ async function check(env) {
       }
     }
     if (data.failing?.told) await sendTelegram(env, recoveredMessage(data.failing), silent).catch(err => console.error(err.message));
-    await env.STORE.put('data', JSON.stringify({ alerted, sentAt, steps, sentRate, lastCheck: { time: Date.now(), rates }, alertError }));
+    await env.STORE.put('data', JSON.stringify({ alerted, sentAt, steps, sentRate, lastCheck: { time: Date.now(), rates: known }, held, alertError }));
   } catch (err) {
     const failing = {
       since: data.failing?.since ?? Date.now(),
@@ -168,9 +186,11 @@ async function check(env) {
     if (failing.count >= FAIL_ALERT_AFTER && !failing.told) {
       failing.told = await sendTelegram(env, failingMessage(failing, await env.STORE.get('site').catch(() => null)), silent).then(() => true, () => false);
     }
-    await env.STORE.put('data', JSON.stringify({ alerted: data.alerted, sentAt: data.sentAt, steps: data.steps, sentRate: data.sentRate, lastCheck: data.lastCheck, alertError: data.alertError, failing }));
+    await env.STORE.put('data', JSON.stringify({ alerted: data.alerted, sentAt: data.sentAt, steps: data.steps, sentRate: data.sentRate, lastCheck: data.lastCheck, held: data.held, alertError: data.alertError, failing }));
     throw err; // logged by Cloudflare as a failed run
   }
+  // Last, once the alerts are sent and noted: nothing here can hold them up.
+  await keepChart(env).catch(err => console.error(err.message));
 }
 
 async function api(request, env, path) {
@@ -193,7 +213,7 @@ async function api(request, env, path) {
 
   if (path === '/api/history') {
     // ?from=&to= (Beijing days, at most 16): every quote, for the CSV.
-    // Otherwise the chart's: the last FULL_DAYS in full, hourly before.
+    // Otherwise the chart's: the last FULL_DAYS in full, thinned before.
     const q = new URL(request.url).searchParams, from = q.get('from'), to = q.get('to');
     let reads;
     if (from || to) {
@@ -201,9 +221,10 @@ async function api(request, env, path) {
       if (!/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to) || !(span >= 0 && span < 16)) return json({ error: 'from and to must be days at most 15 apart' }, 400);
       reads = daysBack(to, span + 1).map(day => readDay(env, day));
     } else {
-      reads = daysBack(beijingDay(Date.now()), HISTORY_DAYS + 1).map((day, i) => i < FULL_DAYS ? readDay(env, day) : readRollup(env, day));
+      const kept = await readChart(env);
+      reads = chartDays(beijingDay(Date.now())).map((day, i) => i < FULL_DAYS ? readDay(env, day) : kept[day] ?? readRollup(env, day));
     }
-    const history = (await Promise.all(reads)).reverse().flatMap(rec => pairRows(rec));
+    const history = (await Promise.all(reads)).reverse().flatMap(rec => Array.isArray(rec) ? rec : pairRows(rec));
     return json({ pairs: PAIRS, history }); // rows are [t, ...one price per pair]
   }
 

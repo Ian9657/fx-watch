@@ -1,4 +1,5 @@
 // Pure helpers shared by the worker and tests. No I/O here.
+import { jumped } from '../public/js/series.js';
 
 // The currencies the app watches: limits, alerts, the page. JPY is quoted
 // per 100 units, as CITIC does, so it keeps four places on the drums like
@@ -55,11 +56,15 @@ export const price = (code, quoted) => +(quoted * unit(code) / 100).toFixed(4);
 // (+2 for days that straddle the cut-off).
 //
 // Reading 90 full days would cost more CPU than a free Worker request has,
-// so once a day is over the check also keeps a rollup of it (r:): the last
-// row of each hour. The chart uses full days for the last week and rollups
-// before that.
+// so days older than the last week are also kept together, thinned, in one
+// record (chart): the last row of each hour and each currency's low and high
+// of the day (series.js). The chart uses that and the last week's full days.
+// The check fills it, at most CHART_BATCH days at a time to stay within its
+// CPU; a day not in it yet is read on its own. (r: records are hourly
+// rollups from before it, no longer written; they expire on their own.)
 export const HISTORY_DAYS = 90;
 export const FULL_DAYS = 8;
+export const CHART_BATCH = 6;
 export const DAY_TTL = (HISTORY_DAYS + 2) * 86400; // seconds
 export const dayKey = day => `h:${day}`;
 export const rollupKey = day => `r:${day}`;
@@ -181,6 +186,22 @@ export function stepOf(side, rate, limit) {
   while (n > 1 && !crossed(side, rate, stepAt(side, limit, n))) n--;
   while (crossed(side, rate, stepAt(side, limit, n + 1))) n++;
   return n;
+}
+
+// Which of a check's prices to act on. One that has jumped (series.js) from
+// the last price acted on is held back until the next check bears it out, so
+// a single wrong quote sends nothing; a real jump alerts one check later.
+// `known` is the last price acted on for each currency, `held` those waiting.
+export function trust(rates, last, held) {
+  const good = {}, known = {}, waiting = {};
+  for (const [pair, rate] of Object.entries(rates)) {
+    const prev = last?.[pair], before = held?.[pair];
+    if (prev && jumped(prev, rate) && !(before && !jumped(before, rate))) {
+      waiting[pair] = rate;
+      known[pair] = prev;
+    } else good[pair] = known[pair] = rate;
+  }
+  return { rates: good, known, held: waiting };
 }
 
 // Decide which alerts to send. Each side alerts when the rate crosses its

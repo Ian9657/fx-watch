@@ -123,19 +123,46 @@ test("today's change starts from the page's own midnight", async () => {
 const dayOf = (times, gbp = 8.9) => ({ codes: CODES, rows: times.map(t => [t, ...CODES.map(c => c === 'GBP' ? gbp * 100 : null), ...CODES.map(() => null)]) });
 const get = (store, path) => worker.fetch(new Request(`https://x${path}`, { headers: { Authorization: 'Bearer pw' } }), env(store));
 
-test("once a day is over, the check keeps an hourly rollup of it, once", async () => {
-  const [, yesterday] = daysBack(beijingDay(Date.now()), 2);
-  const t0 = Date.parse(`${yesterday}T00:00:00+08:00`) / 1000;
-  const store = fakeKV({ limits, [`h:${yesterday}`]: dayOf([t0, t0 + 600, t0 + 3600, t0 + 4200]) });
+test("the check keeps the chart's older days in one record, a few at a time, lows and highs included", async () => {
+  const days = daysBack(beijingDay(Date.now()), 20), old = days.slice(8, 16); // eight days past the full week
+  const at = day => Date.parse(`${day}T09:00:00+08:00`) / 1000;
+  // Four quotes in one hour, the day's low second; one wrong quote third.
+  const record = day => ({ codes: CODES, rows: [8.9, 8.85, 7.9, 8.87].map((v, i) => [at(day) + i * 600, ...CODES.map(c => c === 'GBP' ? v * 100 : null), ...CODES.map(() => null)]) });
+  const store = fakeKV({ limits, ...Object.fromEntries(old.map(day => [`h:${day}`, record(day)])) });
   network(() => citicFeed(8.95, 6.69));
+  const chart = async () => (await (await get(store, '/api/history')).json()).history.filter(r => r[0] >= at(old.at(-1)) && r[0] <= at(old[0]) + 1800);
+  assert.equal((await chart()).length, 8, 'before any check: each day read on its own, hourly');
   await run(env(store));
-  assert.deepEqual(store.json(`r:${yesterday}`).rows.map(r => r[0]), [t0 + 600, t0 + 4200]);
+  assert.equal(store.map.get('chart-day'), undefined, 'six days in, two to go');
+  assert.equal(new Set((await chart()).map(r => beijingDay(r[0] * 1000))).size, 8, 'no day is missing meanwhile');
+  await run(env(store));
+  assert.equal(store.map.get('chart-day'), days[0]);
+  const gbp = (await chart()).map(r => r[2]);
+  assert.equal(gbp.length, 24);
+  assert.deepEqual(gbp.slice(0, 3), [8.9, 8.85, 8.87]);
   store.writes.length = 0;
   await run(env(store));
-  assert.ok(!store.writes.includes(`r:${yesterday}`));
+  assert.ok(!store.writes.includes('chart'));
 });
 
-test('the chart gets the last week in full and hourly before; the CSV every quote', async () => {
+test('a price that jumps alerts only once a second check bears it out', async () => {
+  const store = fakeKV({ limits });
+  const e = env(store);
+  let gbp = 8.95, minute = 10;
+  const sent = network(() => citicFeed(gbp, 6.69, `20:${minute++}:00`));
+  await run(e);
+  gbp = 8.05; await run(e); // a wrong quote...
+  gbp = 8.95; await run(e); // ...taken back
+  assert.equal(sent.length, 0);
+  assert.equal(store.json('h:2026-10-27').rows.length, 3, 'still recorded');
+  gbp = 8.8; await run(e); // a real fall
+  assert.equal(sent.length, 0);
+  gbp = 8.79; await run(e);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /^GBP 8\.7900/);
+});
+
+test('the chart gets the last week in full and thinned before; the CSV every quote', async () => {
   const days = daysBack(beijingDay(Date.now()), 12);
   const at = day => Date.parse(`${day}T09:00:00+08:00`) / 1000;
   const recent = days[2], old = days[10]; // within FULL_DAYS, and before it

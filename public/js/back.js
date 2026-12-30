@@ -1,6 +1,7 @@
 // The back of the watch: a round chart of the recorded price, the bezel
 // that sets its time span, and turning the watch over.
 import { sampleData } from './demo.js';
+import { cleanSpikes, extremes, thin } from './series.js';
 import { $, DEMO, store, state, getJSON, Locked, limitsFor, span, sound, haptic } from './shared.js';
 
 // ---- Chart ---------------------------------------------------------------
@@ -25,6 +26,7 @@ export async function loadHistory() {
   if (Date.now() - historyAt < 10 * 60_000) return; // it only grows every 10 minutes
   try {
     ({ history, pairs } = DEMO ? sampleData() : await getJSON('/api/history'));
+    history = cleanSpikes(history); // the CSV keeps every quote as it came
     historyAt = Date.now();
   } catch (err) {
     if (err instanceof Locked) throw err; // otherwise keep the last chart
@@ -86,8 +88,8 @@ export function drawChart() {
   const priced = col ? history.filter(r => r[col] != null) : [];
   let rows = priced.filter(r => r[0] >= t0);
   // At most about one point per 0.4°; 90 days holds ~13,000 quotes.
-  const every = Math.ceil(rows.length / 900);
-  if (every > 1) rows = rows.filter((r, i) => i % every === 0 || i === rows.length - 1);
+  // Each stretch keeps its low and its high.
+  rows = thin(rows, col, 900);
   // The quote standing when the span began starts the trace at START, and
   // the latest still stood at the last check, so the trace runs on to it.
   const before = priced.findLast(r => r[0] < t0);
@@ -166,13 +168,21 @@ export function drawChart() {
     // Recording began after the span's start: say when, as the change is
     // only over that part.
     if (!before && rows[0][0] - t0 > GAP) since = `SINCE ${local(rows[0][0]).getDate()} ${MONTHS[local(rows[0][0]).getMonth()]}`;
+    // Where the span's low and high were: a small open point on the trace,
+    // left out where the pen already stands or the price never moved.
+    const { low, high } = extremes(rows, col);
+    if (low[col] < high[col]) for (const r of [low, high]) {
+      if (A(rows.at(-1)[0]) - A(r[0]) < 4) continue;
+      const [x, y] = polar(Rv(r[col]), A(r[0]));
+      out.push(`<circle class="extreme" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6"/>`);
+    }
     // The pen: a brass pointer, like the markers on the front, on the
     // latest point.
     const pr = Rv(prices.at(-1)), pd = A(rows.at(-1)[0]);
     const [px, py] = polar(pr, pd), [ax, ay] = polar(pr + 9, pd - 3.2), [bx, by] = polar(pr + 9, pd + 3.2);
     out.push(`<circle class="nib" cx="${px}" cy="${py}" r="2.2"/>`);
     out.push(`<path class="pen" d="M${px},${py - 2.5}L${ax},${ay}L${bx},${by}Z"/>`);
-    const reading = `${pair} over the last ${spanWords(days)}: ${pct >= 0 ? 'up' : 'down'} ${Math.abs(pct).toFixed(2)}%.`;
+    const reading = `${pair} over the last ${spanWords(days)}: ${pct >= 0 ? 'up' : 'down'} ${Math.abs(pct).toFixed(2)}%, low ${low[col].toFixed(4)}, high ${high[col].toFixed(4)}.`;
     $('case').setAttribute('aria-label', `${reading} Arrow keys change the span.`);
     $('back-live').textContent = turned() ? reading : '';
   }

@@ -359,6 +359,9 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--brass-light
 .face, .flaps, .back { -webkit-backface-visibility: hidden; backface-visibility: hidden; }
 .back { position: absolute; inset: 0; display: block; width: 100%; height: 100%; transform: rotateY(180deg); }
 /* A band of light crosses the glass as the watch turns over. */
+/* The crystal: the light caught along its upper left, and a thread of it
+   leaving at the lower right. */
+.crystal-edge { fill: none; stroke: rgba(255,255,255,.26); stroke-width: .9; stroke-linecap: round; }
 .glint { opacity: 0; transform: skewX(-12deg); }
 .gauge.glinting .glint { animation: glint .8s cubic-bezier(.45, .05, .25, 1) both; }
 @keyframes glint {
@@ -379,7 +382,8 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--brass-light
 .turn-hint.still { animation: none; opacity: .8; }
 
 /* The back's round chart, made like the front: the same cream paper,
-   band colours, engraved brass and digit-window hub; violet ink. */
+   band colours, engraved brass and digit-window hub; the trace in the
+   hand's blue. */
 .back .ring { fill: none; stroke: rgba(120,90,50,.12); stroke-width: .8; }
 .back .spoke { stroke: rgba(120,90,50,.14); stroke-width: .8; }
 .back .track { fill: none; stroke: #231c12; stroke-width: .7; }
@@ -392,8 +396,9 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--brass-light
 .back .limit.floor { stroke: #557d62; }
 .back .limit.ceiling { stroke: #a24a37; }
 .back .limit.unset { opacity: .3; }
-.back .ink { fill: none; stroke: #43348a; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
-.back .nib { fill: #43348a; stroke: #f4eedf; stroke-width: .8; }
+.back .ink { fill: none; stroke: #24405f; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.back .nib { fill: #24405f; stroke: #f4eedf; stroke-width: .8; }
+.back .extreme { fill: #f4eedf; stroke: #24405f; stroke-width: 1.2; }
 .back .pen { fill: #8a6430; stroke: #4a3214; stroke-width: .6; }
 .back .hub { fill: #151617; stroke: rgba(80,62,34,.55); stroke-width: 2.5; }
 .back .hub-span { font: 700 8.5px 'Cinzel', serif; fill: #d8c9a3; text-anchor: middle; letter-spacing: 2.5px; }
@@ -436,7 +441,7 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--brass-light
 .band-text { font: 700 8px 'Cinzel', serif; letter-spacing: 2.5px; fill: #5c4f37; }
 .band-text.on-band { fill: #f3eee4; }
 .ticks line { stroke: #231c12; }
-.scale text { font: 700 9.5px 'Cormorant Garamond', serif; fill: #2a2216; text-anchor: middle; }
+.scale text { font: 700 9.5px 'Cormorant Garamond', serif; letter-spacing: .25px; font-variant-numeric: lining-nums tabular-nums; fill: #2a2216; text-anchor: middle; }
 .scale .flip-in { transform-box: fill-box; transform-origin: center; animation: flip-in .24s ease-out both; }
 @keyframes flip-in { from { transform: scaleY(0); opacity: .3; } to { transform: none; opacity: 1; } }
 .markers polygon { fill: #8a6430; stroke: #4a3214; stroke-width: .6; }
@@ -778,7 +783,7 @@ footer.small { margin-top: 10px; text-align: center; font-size: var(--caps-xs); 
   .tremble, .gauge.glinting .glint { animation: none; }
   .fall, .rise { animation-duration: 0s; }
   .sheet, .sheet-backdrop { animation: none; }
-  .sheet.closing { transition: none; }
+  .sheet.closing, .sheet.settling, .crown { transition: none; }
   .sheet-backdrop.closing { animation: none; }
   .tape-run, .tape-run .fresh, .turn-hint { animation: none; }
   .case { transition: none; }

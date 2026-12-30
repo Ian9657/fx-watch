@@ -1,6 +1,8 @@
 // The front of the watch: the dial, the digit window, the status line and
 // the currency knob.
 import { $, DEMO, store, state, time, per, limitsFor, span, position, pressable, feel, sound, haptic } from './shared.js';
+import { spring, springSamples } from './spring.js';
+import { stalled } from './series.js';
 import { drawTape } from './tape.js';
 import { drawChart, turned } from './back.js';
 
@@ -78,18 +80,29 @@ function svgEl(tag, attrs, text) {
   return el;
 }
 
+// The hand swings on a damped spring: past the price by about 7% of the way,
+// back, and still. Browsers without linear() keep the curve in style.css.
+const SWING_S = 1.3, SWING = [9, 0.65]; // seconds; stiffness and damping (spring.js)
+function hangNeedle() {
+  const end = spring(SWING_S, ...SWING);
+  const way = springSamples(SWING_S, ...SWING, 30).map(x => (x / end).toFixed(4));
+  $('needle').style.transitionTimingFunction = `linear(${way.join()})`;
+}
+
 // Parts of the face that never change: bands, 61 ticks, floor/ceiling markers.
 export function buildFace() {
+  hangNeedle();
   const bands = { buy: [0.003, 0.3], hold: [0.3, 0.7], high: [0.7, 0.997] };
   for (const [name, [a, b]] of Object.entries(bands)) {
     $(`band-${name}`).setAttribute('d', arc(a, b, 117));
     $(`path-${name}`).setAttribute('d', arc(a, b, 114.5));
   }
   $('ticks').replaceChildren(...Array.from({ length: 61 }, (_, i) => {
-    const major = i % 5 === 0;
+    // Three weights: the ticks with a price printed, those halfway, the rest.
+    const [inner, width] = i % 10 === 0 ? [127.5, 2] : i % 5 === 0 ? [131, 1.2] : [134.5, 0.6];
     const [x1, y1] = point(i / 60, 140);
-    const [x2, y2] = point(i / 60, major ? 129 : 134);
-    return svgEl('line', { x1, y1, x2, y2, 'stroke-width': major ? 1.6 : 0.7 });
+    const [x2, y2] = point(i / 60, inner);
+    return svgEl('line', { x1, y1, x2, y2, 'stroke-width': width });
   }));
   $('markers').replaceChildren(...[0.3, 0.7].map(pos => {
     const pts = [point(pos, 128), point(pos - 0.013, 120), point(pos + 0.013, 120)];
@@ -211,12 +224,23 @@ export function wakeNeedle() {
   turnNeedle(latest);
 }
 
+// Read out to screen readers when the price, currency or zone on the dial
+// changes; not on opening, nor while the sheet previews a draft.
+let said = '';
+function announce(text) {
+  if (state.draft || text === said) return;
+  if (said) $('price-live').textContent = text;
+  said = text;
+}
+
 export function render() {
   const { rates, feedError, pair } = state;
+  // Old prices: the feed can't be reached, or CITIC has stopped quoting.
+  const old = p => !!feedError || (!!rates[p] && stalled(rates[p].time * 1000));
   buildSelector();
   for (const p of knobList()) {
     // Every lamp shows its currency's zone, so the others are visible without switching.
-    const zone = rates[p] && !feedError ? zoneOf(rates[p].price, limitsFor(p)) : '';
+    const zone = rates[p] && !old(p) ? zoneOf(rates[p].price, limitsFor(p)) : '';
     const pick = document.querySelector(`.pick[data-pair="${p}"]`);
     pick.querySelector('.lamp-dot').className = `lamp-dot ${zone}`;
     pick.setAttribute('aria-pressed', String(p === pair));
@@ -232,7 +256,7 @@ export function render() {
   const gauge = $('gauge');
   gauge.classList.toggle('no-floor', noFloor);
   gauge.classList.toggle('no-ceiling', noCeiling);
-  gauge.classList.toggle('stale', !!feedError);
+  gauge.classList.toggle('stale', old(pair));
   $('floor').textContent = noFloor ? 'Floor off' : `Floor ${l.floor.toFixed(4)}`;
   $('ceiling').textContent = noCeiling ? 'Ceiling off' : `Ceiling ${l.ceiling.toFixed(4)}`;
   $('label-floor').textContent = noFloor ? 'OFF' : 'BUY';
@@ -247,9 +271,9 @@ export function render() {
 
     const zone = zoneOf(r.price, l);
     // An old price must not read as a current BUY/HOLD call.
-    $('zone').textContent = feedError ? '· STALE ·'
+    $('zone').textContent = old(pair) ? '· STALE ·'
       : { buy: '· BUY ·', high: '· TOO HIGH ·', hold: '· HOLD ·' }[zone] || '· ALERTS OFF ·';
-    $('zone').className = `zone ${feedError ? '' : zone}`;
+    $('zone').className = `zone ${old(pair) ? '' : zone}`;
 
     const parts = [...alertNotes(pair), distance(r.price, l)];
     if (r.previousClose) {
@@ -258,7 +282,9 @@ export function render() {
     }
     if (!DEMO) parts.push(`CITIC quoted ${time(new Date(r.time * 1000))}`);
     $('note').textContent = parts.join(' · ');
-    $('gauge').setAttribute('aria-label', `${r.price.toFixed(4)} CNY per ${pair}, ${$('zone').textContent.replaceAll('·', '').trim()}`);
+    const reading = `${r.price.toFixed(4)} CNY per ${per(pair)}, ${$('zone').textContent.replaceAll('·', '').trim()}`;
+    $('gauge').setAttribute('aria-label', reading);
+    announce(reading);
   }
   renderStatus();
   drawTape();

@@ -33,7 +33,7 @@ CITIC publishes only its current quote: no history, no alerts. A Cron Trigger po
 
 **Chart (back)**
 - Polar chart in SVG: one turn per span (24 h, 7 d, 30 d or 90 d), time clockwise from the top, price outward on the dial's scale, widened when the span's prices run past it so none is pinned to the edge.
-- Thinned to at most ~900 points (90 days is about 13,000 quotes).
+- Thinned to about 900 points (90 days is about 13,000 quotes), keeping the lowest and highest quote of each stretch. The span's low and high are marked on the trace.
 - A quote stands until the next one, so over a quiet spell (weekends) the trace follows a constant-radius arc and then steps to the new price.
 - The span is set by a bezel that turns one way in 3° clicks, read through a window at twelve.
 
@@ -44,7 +44,8 @@ CITIC publishes only its current quote: no history, no alerts. A Cron Trigger po
 - A wheel of currency codes in the sheet's title picks the currency, and a KNOB switch beside it puts that currency on the knob or takes it off. Alerts don't depend on the knob.
 - Per side, the alert state records the limit it fired for and the deepest step reached. Steps are fixed prices every 0.2% past the limit (floor 8.94: 8.9400, 8.9221, 8.9042, …). It sends on crossing the limit, again at once on passing each deeper step (one message, for the deepest, if several are passed between checks), every 4 h after the last message while the price stays outside and has changed since it (no reminders of a frozen weekend quote), and resets only once the price is back inside by more than 0.1% (hysteresis).
 - Quiet hours: from 23:00 to 07:00 on the owner's clock, the check's messages are sent with Telegram's `disable_notification`, so they arrive without sound. The page reports its time zone (`tz` in KV) when it loads settings.
-- On CITIC's weekend (Saturday and Sunday in Beijing) an old quote is expected: the status line reads `WEEKEND · LAST QUOTE …` instead of the `NO NEW QUOTE SINCE …` warning.
+- On CITIC's weekend (Saturday and Sunday in Beijing) an old quote is expected: the status line reads `WEEKEND · LAST QUOTE …` instead of the `NO NEW QUOTE SINCE …` warning. On a weekday between 9:30 and 18:00 Beijing time, a quote more than 3 h old greys the dial and reads STALE instead of BUY / HOLD / TOO HIGH.
+- A price more than 1% away from the last check's is held back from alerts until the next check bears it out. It is still recorded; the chart leaves out a lone quote like this, the CSV keeps it.
 - A failed send is retried on the next check. After 3 failed checks in a row a "checks failing" message goes out, then a "recovered" one.
 
 <p align="center"><img src="docs/sheet.jpg" width="300" alt="The settings sheet open under the watch: a GBP currency wheel and a KNOB ON switch in its title, floor 8.9300 and ceiling 8.9800 on number wheels, each with an ON switch, and a Save button"></p>
@@ -68,11 +69,12 @@ Workers KV, binding `STORE`:
 | `tz` | the page's time zone, for quiet hours, written when it changes | `/api/settings` |
 | `data` | alert state, last check, failure count | the 10-minute check only |
 | `h:YYYY-MM-DD` | one Beijing day: `{ codes, rows }`, a row `[t, …sell, …buy]` per new quote for all 20 currencies, as quoted (per 100 units). ≤144 rows (~50 KB), TTL 92 days | the 10-minute check |
-| `r:YYYY-MM-DD` | the last row of each hour of a finished day, TTL 92 days | the 10-minute check, once a day |
+| `chart` | Days older than the last 8, for the chart: the last row of each hour and each currency's low and high of the day | 10-minute check, once a day |
+| `chart-day` | The day `chart` is complete for | 10-minute check, once a day |
 
 Each record has one writer, so a save and a check can't overwrite each other. A check reads and writes only today's record, and skips the write when the quote time hasn't changed.
 
-Parsing 90 full days would take more than the ~10 ms of CPU a free-plan request gets. The chart reads the last 8 days in full and hourly rollups before that (3.7 ms). The CSV reads full days through `/api/history?from=&to=`, 15 days per request (2.2 ms each).
+Parsing 90 full days would take more than the ~10 ms of CPU a free-plan request gets. The chart reads the last 8 days in full and one record of thinned older days (9 KV reads, about 3.5 ms). The CSV reads full days through `/api/history?from=&to=`, 15 days per request (2.2 ms each).
 
 ## Security
 
@@ -106,7 +108,7 @@ flowchart TB
 |---|---|
 | `src/worker.js` | API routes (`/api/rates`, `/api/history`, `/api/settings`, `/api/test`), scheduled check, KV I/O, Telegram |
 | `src/logic.js` | Pure functions: JSONP feed parsing, history rows, alert evaluation, messages, settings migrations |
-| `public/js/` | ES modules, one per part of the page: `dial`, `tape`, `back` (chart and bezel), `sheet`, `lock` (lock screen), `spring`, `demo` (the demo's made-up data), `shared`, `app` (start-up) |
+| `public/js/` | ES modules, one per part of the page: `dial`, `tape`, `back` (chart and bezel), `sheet`, `lock` (lock screen), `spring`, `series` (thinning and wrong quotes, also used by the Worker), `demo` (the demo's made-up data), `shared`, `app` (start-up) |
 | `public/sw.js` | Service worker for the offline copy |
 | `test/` | `node:test` suites: the logic, and the Worker end to end against an in-memory KV with fake CITIC and Telegram |
 | `scripts/check-screens.mjs` | Headless Chrome over the DevTools protocol, at six viewport sizes |
